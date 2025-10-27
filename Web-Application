@@ -1,0 +1,119 @@
+ //D1-CLK,D2-DATAFOR I2C LCD
+ #include <ESP8266WiFi.h>
+ #include <WiFiClient.h>
+ #include <ESP8266WebServer.h>
+ #include <ESP8266mDNS.h>
+ #include <Wire.h>
+ #include <LiquidCrystal_I2C.h>
+ #define m11 D5
+ #define m12 D6
+ #define m21 D7
+ #define m22 D8
+  const char* ssid = "EEG wheel chair";
+ const char* password = "12345678";
+ ESP8266WebServer server(80);
+ LiquidCrystal_I2C lcd(0x27,16,2);
+ unsigned long currentMillis = 0;
+ unsigned long previousMillis1 = 0;
+ unsigned int interval = 100,sec=0,msec_100=0,msec1_100=0;
+ int pulse,eeg,temp;
+ void handleRoot()
+ {
+ String cmd;
+ cmd += "<!DOCTYPE HTML>\r\n";
+ cmd += "<html>\r\n";
+ cmd += "<head>";
+ cmd += "<title>\"CONTROL PANEL\"</title>";
+ cmd += "<meta http-equiv='refresh' content='3'/>";
+ cmd += "<style>";
+ cmd += "a {";
+ cmd += "border-radius:10px;";
+ cmd += "background-color: #DD5A3E;";
+ cmd += "border: red;";
+ cmd += "color: black;";
+ cmd += "padding: 7px 50px;";
+ cmd += "text-align: center;";
+ cmd += "text-decoration: none;}";
+ cmd += "a:hover {background-color: #72DD3E;}";//hower colour selection
+ cmd += "</style>";
+cmd += "</head>";
+ cmd +=
+ "<br/>&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp&nbsp
+ &nbsp&nbsp<h1 style='text-align:left;'> <left>EEG Wheel chair</left> </h1>";
+ cmd += "<h3>Pulse reading-:" + String(pulse) + "</h3>";
+ cmd += "<h3>Temperature---:" + String(temp) + "</h3>";
+ cmd += "<h3>EEGValue-----:" + String(eeg) + "</h3>";
+ // cmd += "<h3>Bin Status : " + bin_stat + "</h3>";
+ // cmd += "<h3>Object : " + obj_stat + "</h3>";
+ cmd +=("<br/>");
+ cmd += "<html>\r\n";
+ server.send(200, "text/html", cmd);
+ }
+ void handleNotFound()
+ {
+ String message = "File Not Found\n\n";
+ message += "URI: ";
+ message += server.uri();
+ message += "\nMethod: ";
+ message += (server.method() == HTTP_GET)?"GET":"POST";
+ message += "\nArguments: ";
+ message += server.args();
+ message += "\n";
+ for (uint8_t i=0; i<server.args(); i++)
+ {
+ message += " " + server.argName(i) + ": " + server.arg(i) + "\n";
+ }
+ server.send(404, "text/plain", message);
+ }
+ void timer();
+ void setup(void)
+ {
+ Serial.begin(115200);
+ //
+ delay(2000);
+ WiFi.mode(WIFI_AP_STA); //need both to serve the webpage and take commands via tcp
+ Serial.println("");
+ IPAddress ip(1,2,3,4);
+ IPAddress gateway(1,2,3,1);
+ IPAddress subnet(255,255,255,0);
+ WiFi.softAPConfig(ip, gateway, subnet);
+ WiFi.softAP(ssid,password); //Access point is open
+ delay(1000);
+ IPAddress myIP = WiFi.softAPIP();
+ Serial.print("AP IP address: ");
+ Serial.println(myIP);
+ if (MDNS.begin("esp8266")) { Serial.println("MDNS responder started"); }
+ server.on("/", handleRoot);
+ server.onNotFound(handleNotFound);
+ server.begin();
+ Serial.println("HTTP server started");
+ lcd.begin();
+ }
+ void loop(void)
+ {
+ timer();
+ if(msec1_100>2){server.handleClient();msec1_100=0; }
+ if (Serial.available() > 0)
+ { //Serial.println("*************");
+ String rcvd = Serial.readString(); //Serial.println(rcvd);
+ if(rcvd.substring(0,1)=="*")
+ {
+ //*06734000
+ pulse=rcvd.substring(1,4).toInt() ; //Serial.println(ph_val);
+ temp=rcvd.substring(4,6).toInt() ;
+ eeg=rcvd.substring(6,9).toInt() ;
+ }
+ }
+ delay(200);
+ }
+ void timer()
+ {
+ currentMillis = millis();
+ if ((unsigned long)(currentMillis- previousMillis1) >= interval) // check for rollover delay
+ 1
+ {
+ }
+ }
+ msec_100++;msec1_100++;
+ if(msec_100>9){msec_100=0;sec++;}
+ previousMillis1 = currentMillis
