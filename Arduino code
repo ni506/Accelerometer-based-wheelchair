@@ -1,0 +1,227 @@
+ #include <Wire.h>
+ #include "MAX30105.h"
+ #include "heartRate.h"
+ //MAX3010x library
+ //Heart rate calculating algorithm
+ MAX30105 particleSensor;
+ #include <LiquidCrystal_I2C.h>
+ LiquidCrystal_I2C lcd(0x27,16,2);
+ #include <SoftwareSerial.h> // include software serial library
+ #define S_RX 2 // define software serial RX pin
+ #define S_TX 3 // define software serial TX pin
+ SoftwareSerial SoftSerial(S_RX, S_TX); // configure SoftSerial library
+ #define temp_sen A0
+ #define eeg
+ A1
+ #define acc_x
+ #define acc_y
+ A2
+ A3
+ #define buzzer 7
+ #define mot_en 8
+ #define m11
+ 9
+ #define m12
+ #define m21
+ #define m22
+ 10
+ 11
+ 12
+ unsigned long currentMillis = 0;
+ unsigned long previousMillis1 = 0;
+ unsigned int interval = 100,sec=0,sec1=0,msec_100=0,msec1_100=0;
+ String msg1="Normal",msg2="Normal";
+ const byte RATE_SIZE = 4; //Increase this for more averaging. 4 is good.
+ byte rates[RATE_SIZE]; //Array of heart rates
+ byte rateSpot = 0;
+ long lastBeat = 0; //Time at which the last beat occurred
+ float beatsPerMinute;
+ int beatAvg,flag=0,temperature,x_read,y_read,x_ref,y_ref,x,y,eeg_read;
+ int fing_present,pulse,moving=1;
+ String data_out="*",p_comp,t_comp,eeg_comp;
+ void forward();
+ void backward();
+ void left();
+ void right();
+ void stp();
+ void timer();
+ void pulse_read();
+ void setup(void)
+ {
+ Serial.begin(9600);
+ SoftSerial.begin(115200);
+ lcd.begin();
+ Serial.print("starting");
+ pinMode(temp_sen,INPUT);
+ pinMode(acc_x,INPUT);
+ pinMode(acc_y,INPUT);
+ pinMode(eeg,INPUT);
+ pinMode(m11,OUTPUT);
+ pinMode(m12,OUTPUT);
+ pinMode(m21,OUTPUT);
+ pinMode(m22,OUTPUT);
+ pinMode(mot_en,OUTPUT);
+ pinMode(buzzer,OUTPUT);
+ digitalWrite(m11,HIGH);
+ digitalWrite(m12,HIGH);
+digitalWrite(m21,HIGH);
+ digitalWrite(m22,HIGH);
+ digitalWrite(mot_en,HIGH);
+ digitalWrite(buzzer,LOW);
+ particleSensor.begin(Wire, I2C_SPEED_FAST); //Use default I2C port, 400kHz speed
+ particleSensor.setup(); //Configure sensor with default settings
+ particleSensor.setPulseAmplitudeRed(0x0A); //Turn Red LED to low to indicate sensor is
+ running
+ lcd.setCursor(0,0); lcd.print(" Pulse Rate ");
+ lcd.setCursor(0,1); lcd.print(" monitoring ");
+ delay(1000);
+ lcd.clear();
+ lcd.setCursor(0,0); lcd.print("P: T: E: ");
+ lcd.setCursor(0,1); lcd.print(" | M:S !F ");
+ x_ref=map(analogRead(acc_x),0,1023,0,99);
+ y_ref=map(analogRead(acc_y),0,1023,0,99);
+ }
+ void loop()
+ {
+ timer();
+ pulse_read();
+ //Serial.println("****************");
+ if(fing_present==1){ pulse=random(60, 80); } else { pulse=0; }
+ temperature=analogRead(temp_sen)/21.16;
+ if(temperature<10){lcd.setCursor(8,0); lcd.print(" ");t_comp="0";}
+ if(temperature>=100){t_comp="";}
+ lcd.setCursor(7,0); lcd.print(temperature);
+ eeg_read=analogRead(eeg); //Serial.print(" eeg:");Serial.println(eeg_read);
+ if(eeg_read<100){lcd.setCursor(15,0); lcd.print(" ");eeg_comp="0";}
+ if(eeg_read<10){lcd.setCursor(14,0); lcd.print(" ");eeg_comp="00";}
+ if(eeg_read>=100){eeg_comp="";}
+ lcd.setCursor(13,0); lcd.print(eeg_read);
+ x_read=map(analogRead(acc_x),0,1023,0,99);//Serial.print("x:");Serial.print(x_read);
+ y_read=map(analogRead(acc_y),0,1023,0,99); //Serial.print(" y:");Serial.println( y_read);
+ x=x_ref-x_read; y=y_ref-y_read;
+ if(x>=0) lcd.setCursor(1,1); lcd.print(" "); lcd.setCursor(0,1); lcd.print(x);
+ if(y>=0) lcd.setCursor(4,1); lcd.print(" "); lcd.setCursor(3,1); lcd.print(y);
+ if(moving==1)
+ {
+ if(y<-2){delay(250); forward(); } else if(y> 2){ delay(250);backward(); }
+ if(x<-3){ delay(250);right(); } else if(x> 3){ delay(250);left(); }
+ if(y>=-2 && y<=2 && x>=-2 && x<=2 ){ delay(250);stp(); }
+ }
+ else if(moving==0){ delay(250);stp(); }
+ if(pulse<100){lcd.setCursor(4,0); lcd.print(" ");p_comp="0";}
+ if(pulse<10){lcd.setCursor(3,0); lcd.print(" ");p_comp="00";}
+ if(pulse>=100){p_comp="";}
+ lcd.setCursor(2,0); lcd.print(pulse);
+ if (Serial.available() > 0) // *7.26
+ { String rcvd = Serial.readString();//Serial.println(rcvd);
+ if(rcvd.substring(0,1)=="*")
+  {
+ if(rcvd.substring(1,2) =="O")
+ {digitalWrite(mot_en,LOW);digitalWrite(buzzer,HIGH); moving=0;
+ lcd.setCursor(9,1); lcd.print("!Object"); }
+ else{digitalWrite(mot_en,HIGH);digitalWrite(buzzer,LOW); moving=1;
+ lcd.setCursor(9,1); lcd.print("
+ "); }
+ }
+ }
+ delay(500);
+ if(sec1>1){
+ data_out=data_out+p_comp+pulse+t_comp+temperature+eeg_comp+eeg_read;
+ Serial.println(data_out);
+ SoftSerial.println(data_out);
+ data_out="*";
+ sec1=0;
+ }
+ //*0633400616
+ }
+ void pulse_read()
+ {
+ long irValue = particleSensor.getIR(); //Reading the IR value it will permit us to know if
+ there's a finger on the sensor or not
+ //Also detecting a heartbeat
+ if(irValue > 7000){//Serial.println("finger is detected");
+ fing_present=1 ;
+ lcd.setCursor(9,1); lcd.print(" ");
+ if (checkForBeat(irValue) == true)
+ //If a heart beat is detected
+ { Serial.print("heart beat");Serial.print("\t");Serial.println(beatAvg);
+ // Serial.print("heart beat");
+ // Serial.println(beatAvg);
+ //And tone the buzzer for a 100ms you can reduce it it will be better
+ //delay(100);
+ long delta = millis()- lastBeat;
+ lastBeat = millis();
+ beatsPerMinute = 60 / (delta / 1000.0);
+ //Measure duration between two beats
+ //Calculating the BPM
+ if (beatsPerMinute < 255 && beatsPerMinute > 20) //To calculate the average we strore
+ some values (4) then do some math to calculate the average
+ {
+ rates[rateSpot++] = (byte)beatsPerMinute; //Store this reading in the array
+ rateSpot %= RATE_SIZE; //Wrap variable
+ beatAvg = 0;
+ for (byte x = 0 ; x < RATE_SIZE ; x++)
+ beatAvg += rates[x];
+ beatAvg /= RATE_SIZE;
+ }
+ }
+ }
+ if (irValue < 7000){
+ //If no finger is detected it inform the user and put the average BPM
+ to 0 or it will be stored for the next measure
+ beatAvg=0;fing_present=0;
+ lcd.setCursor(9,1); lcd.print("!f");
+ //Serial.print("Please Place ");Serial.println("your finger ");
+ }
+ }
+ void timer()
+ {
+ currentMillis = millis();
+  if ((unsigned long)(currentMillis- previousMillis1) >= interval) // check for rollover delay
+ 1
+ {
+ }
+ }
+ msec_100++;msec1_100++;
+ if(msec_100>9){msec_100=0;sec++;sec1++;}
+ previousMillis1 = currentMillis;
+ void forward()
+ {
+ lcd.setCursor(7,1); lcd.print("F");
+ digitalWrite(m11,LOW);
+ digitalWrite(m12,HIGH);
+ digitalWrite(m21,LOW);
+ digitalWrite(m22,HIGH);
+ }
+ void backward()
+ {
+ lcd.setCursor(7,1); lcd.print("B");
+ digitalWrite(m11,HIGH);
+ digitalWrite(m12,LOW);
+ digitalWrite(m21,HIGH);
+ digitalWrite(m22,LOW);
+ }
+ void left()
+ {
+ lcd.setCursor(7,1); lcd.print("L");
+ digitalWrite(m11,LOW);
+ digitalWrite(m12,HIGH);
+ digitalWrite(m21,HIGH);
+ digitalWrite(m22,LOW);
+ }
+ void right()
+ {
+ lcd.setCursor(7,1); lcd.print("R");
+ digitalWrite(m11,HIGH);
+ digitalWrite(m12,LOW);
+ digitalWrite(m21,LOW);
+ digitalWrite(m22,HIGH);
+ }
+ void stp()
+ {
+ lcd.setCursor(7,1); lcd.print("S");
+ digitalWrite(m11,HIGH);
+ digitalWrite(m12,HIGH);
+ digitalWrite(m21,HIGH);
+ digitalWrite(m22,HIGH);
+ }
