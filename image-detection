@@ -1,0 +1,24 @@
+import cv2
+ import time
+ import serial
+ from ultralytics import YOLO
+ from picamera.array import PiRGBArray
+ from picamera import PiCamera
+ ser = serial.Serial('/dev/ttyUSB0', 9600, timeout=1)
+ time.sleep(2)
+ camera = PiCamera()
+ camera.resolution = (640, 480)
+ camera.framerate = 32
+ rawCapture = PiRGBArray(camera, size=(640, 480))
+ time.sleep(0.1)
+ model =YOLO('home/pi/desktop/yolov11n.pt')
+ for frame in camera.capture_continuous(rawCapture, format="bgr", use_video_port=True):
+ image = frame.array
+ results = model(image)
+ if results and results[0].boxes is not None and len(results[0].boxes) > 0:
+ ser.write(b'*O')
+ print("Object detected. Sent '*O' to Arduino.")
+ rawCapture.truncate(0)
+ ser.close()
+ camera.close()
+ cv2.destroyAllWindows()
